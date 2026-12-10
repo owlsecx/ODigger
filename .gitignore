@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# ODigger runtime output
+odigger_reports/
+
+# compiled binary
+ODigger
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

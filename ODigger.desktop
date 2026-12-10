@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ODigger
+GenericName=Username OSINT Hunter
+Comment=Username OSINT — 100+ platforms, email candidates, offline sandbox
+Exec=x-terminal-emulator -e bash -c "/usr/bin/ODigger; echo; read -n1 -r -p 'Press any key to close...'"
+Icon=/usr/share/icons/Owl.png
+Terminal=false
+Categories=ORecon;
+Keywords=ODigger;owlsec;security;osint;recon;
+StartupNotify=true
