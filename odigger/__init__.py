@@ -6,7 +6,7 @@
 # validator, a deterministic offline sandbox, and TXT / JSON / CSV /
 # HTML reports. Standard library plus requests.
 
-__version__ = "v2.0"
+__version__ = "v1.0"
 __author__  = "khaled.s.haddad"
 __website__ = "owlsec.org"
 __license__ = "GPL-3.0"
