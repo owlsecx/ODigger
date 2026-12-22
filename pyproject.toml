@@ -8,7 +8,7 @@ version = "1.0"
 description = "Username OSINT hunter — reconnaissance across 100+ platforms with confidence scoring, batch/variation scans and HTML reports"
 readme = "README.md"
 requires-python = ">=3.8"
-license = { text = "GPL-3.0" }
+license = { text = "GPL-3.0-only" }
 authors = [{ name = "khaled.s.haddad" }]
 keywords = ["osint", "recon", "username", "sherlock", "social", "owlsec"]
 classifiers = [
