@@ -19,9 +19,11 @@ def email_to_usernames(email: str) -> List[str]:
         raise ValueError("Not a valid email address")
     local, domain = email.split("@", 1)
     # Reuse username validator pieces
-    local = re.sub(r"[^a-z0-9._\-]", "", local)
+    local = re.sub(r"[^a-z0-9._\-]", "", local.split("+", 1)[0])   # drop "+tag"
     if not local:
         raise ValueError("Email local-part empty after sanitise")
+    if not domain.strip("."):
+        raise ValueError("Not a valid email address")
     parts = [p for p in re.split(r"[._\-]+", local) if p]
     cands = [local]
     if len(parts) >= 2:
@@ -56,20 +58,17 @@ def email_to_usernames(email: str) -> List[str]:
 
 
 def coverage_matrix(results: List["Result"]) -> Dict:
-    """Per-category hit coverage summary."""
-    by_cat: Dict[str, Dict[str, int]] = {}
+    """Per-category coverage: platforms with at least one hit."""
+    hit_sites: Dict[str, set] = {}
     for r in results:
-        bucket = by_cat.setdefault(r.category, {"found": 0, "total_hits": 0})
         if r.found:
-            bucket["found"] += 1
-            bucket["total_hits"] += 1
-    # also include site inventory totals
-    inventory = {}
+            hit_sites.setdefault(r.category, set()).add(r.site)
+    inventory: Dict[str, int] = {}
     for _name, cat, *_rest in SITES:
         inventory[cat] = inventory.get(cat, 0) + 1
     matrix = []
     for cat, total in sorted(inventory.items()):
-        found = by_cat.get(cat, {}).get("found", 0)
+        found = len(hit_sites.get(cat, ()))
         matrix.append({
             "category": cat,
             "platforms": total,

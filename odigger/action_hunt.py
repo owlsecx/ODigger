@@ -2,100 +2,111 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
 from .banner import show_banner
 from .colour_design_system import C, _sep, color, pause
+from .compare import compare_reports, comparison_html, load_report, print_comparison
 from .config import Config
 from .optional_deps import HAVE_REQ
 from .result_model import Result
 from .report_engine import export_results
-from .scan_runner import _run_hunt
-from .site_database import CATEGORIES, SITES
-from .ui_helpers import _ask, _err, _hit, _info, _warn
-from .username_safety import offline_mode, validate_username
+from .scan_runner import _run_hunt, _show_unchecked, _sites_for
+from .site_database import CATEGORIES
+from .ui_helpers import _ask, _err, _hit, _info, _ok, _pad, _warn
+from .username_safety import offline_mode, validate_proxy, validate_username
 
 # ══════════════════════════════════════════════════════════════
 #  ACTION 1 — SINGLE USERNAME HUNT
 # ══════════════════════════════════════════════════════════════
 
 
+def _stop(msg: str, cli_args) -> None:
+    """End an action with an error: exit code 2 on the command line."""
+    if cli_args:
+        print(f"ERROR: {msg}", file=sys.stderr)
+        sys.exit(2)
+    _err(msg)
+    pause()
+
+
+def _threads_for(cli_args) -> int:
+    threads = Config.get("threads")     # --threads is already stored there
+    if not cli_args:
+        try:
+            threads = int(_ask("Threads", str(threads)))
+        except ValueError:
+            _warn(f"Not a number — using {threads}")
+    return max(1, min(int(threads), 200))
+
+
+def _export_choice(cli_args) -> str:
+    """Format asked for by --export or by the auto_export setting."""
+    if cli_args and cli_args.export:
+        return cli_args.export
+    return Config.get("export_format") if Config.get("auto_export") else ""
+
+
+def finish_comparison(old: Dict, new: Dict, cli_args) -> None:
+    """Show or save a comparison; exit code 3 = new profiles."""
+    diff = compare_reports(old, new)
+    if cli_args.quiet:
+        print(json.dumps({k: [dict(zip(("username", "site", "url"), row)) for row in v]
+                          for k, v in diff.items()}, indent=2))
+    else:
+        print_comparison(diff)
+    if cli_args.output:
+        out = Path(cli_args.output).expanduser()
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(comparison_html(diff, old, new), encoding="utf-8")
+        except OSError as exc:
+            _stop(f"cannot write {out}: {exc}", cli_args)
+        if not cli_args.quiet:
+            _ok(f"Saved → {out}")
+    sys.exit(3 if diff["new"] else 0)
+
+
 def action_hunt(cli_args: Optional[argparse.Namespace] = None) -> None:
-    quiet_early = bool(cli_args and getattr(cli_args, "quiet", False))
-    if not quiet_early:
+    quiet = bool(cli_args and cli_args.quiet)
+    if not quiet:
         show_banner()
         print(color("  ┌─ USERNAME HUNT", C.YELLOW + C.BOLD))
         print()
 
     if not HAVE_REQ and not offline_mode():
-        _err("requests not installed — run: pip install requests")
-        if not cli_args:
-            pause()
-        return
+        return _stop("requests not installed — run: pip install requests", cli_args)
 
     # ── Username ────────────────────────────────────────────
-    username = ""
-    if cli_args and getattr(cli_args, "username", None):
-        username = cli_args.username.strip()
-    if not username:
-        username = _ask("Target username", "")
-    if not username:
-        _err("No username provided.")
-        if not cli_args:
-            pause()
-        return
-
+    username = cli_args.username if cli_args else _ask("Target username", "")
     try:
         username = validate_username(username)
+        validate_proxy(Config.get("proxy"))
     except ValueError as e:
-        _err(str(e))
-        if not cli_args:
-            pause()
-        return
+        return _stop(str(e), cli_args)
 
     # ── Category filter ─────────────────────────────────────
-    sites_to_scan = SITES
-
-    if cli_args and getattr(cli_args, "category", None):
-        cat = cli_args.category.lower()
-        if cat in CATEGORIES:
-            sites_to_scan = [s for s in SITES if s[1] == cat]
-        else:
-            _warn(f"Unknown category '{cat}' — scanning all.")
-    elif not cli_args:
+    sites_to_scan = _sites_for(cli_args.category if cli_args else None)
+    if not cli_args:
         print()
         print(color("  ┌─ CATEGORY FILTER", C.YELLOW + C.BOLD))
         for i, cat in enumerate(CATEGORIES, 1):
-            n = sum(1 for s in SITES if s[1] == cat)
-            print(f"  {color(str(i), C.DIM):<5}"
-                  f"{color(cat, C.CYAN):<16}"
-                  f"{color(f'({n} sites)', C.DIM)}")
-        print(f"  {color('0', C.DIM):<5}"
+            print(f"  {_pad(i, 3, C.DIM)}"
+                  f"{_pad(cat, 10, C.CYAN)}"
+                  f"{color(f'({len(_sites_for(cat))} sites)', C.DIM)}")
+        print(f"  {_pad(0, 3, C.DIM)}"
               f"{color('All categories', C.WHITE)}")
         print()
         cat_ch = _ask("Category (0 = all)", "0")
-        if cat_ch != "0":
-            try:
-                chosen = CATEGORIES[int(cat_ch) - 1]
-                sites_to_scan = [s for s in SITES if s[1] == chosen]
-            except (ValueError, IndexError):
-                sites_to_scan = SITES
+        if cat_ch.isdigit() and 1 <= int(cat_ch) <= len(CATEGORIES):
+            sites_to_scan = _sites_for(CATEGORIES[int(cat_ch) - 1])
+        elif cat_ch != "0":
+            _warn("Unknown category — scanning all.")
 
-    # ── Threads ─────────────────────────────────────────────
-    threads = Config.get("threads")
-    if cli_args and getattr(cli_args, "threads", None):
-        threads = max(1, min(int(cli_args.threads), 200))
-    elif not cli_args:
-        try:
-            threads = int(_ask("Threads", str(Config.get("threads"))))
-            threads = max(1, min(threads, 200))
-        except ValueError:
-            pass
-
-    proxy   = (getattr(cli_args, "proxy", None) if cli_args else None)
-    quiet   = (getattr(cli_args, "quiet", False) if cli_args else False)
+    threads = _threads_for(cli_args)
     total   = len(sites_to_scan)
     ts      = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -107,45 +118,59 @@ def action_hunt(cli_args: Optional[argparse.Namespace] = None) -> None:
         _hit("Threads",        threads, C.CYAN)
         _hit("Timeout",        f"{Config.get('timeout')}s",    C.DIM)
         _hit("Retries",        Config.get("retries"),           C.DIM)
-        _hit("Proxy",          proxy or Config.get("proxy") or "none", C.DIM)
+        _hit("Proxy",          Config.get("proxy") or "none",   C.DIM)
         _hit("SSL verify",     Config.get("verify_ssl"),        C.DIM)
         print(_sep())
         print()
 
-    results, elapsed = _run_hunt(
-        username, sites_to_scan, threads,
-        quiet=quiet, cli_proxy=proxy,
+    results, unchecked, elapsed = _run_hunt(
+        username, sites_to_scan, threads, quiet=quiet,
     )
+    fmt        = _export_choice(cli_args)
+    report_dir = Path(Config.get("report_dir"))
+    if cli_args and cli_args.baseline:
+        old = load_report(cli_args.baseline)
+        new = {"when": ts, "users": {username}, "found": {(username, r.site): r.url for r in results},
+               "blind": {(username, r.site) for r in unchecked}}
+        return finish_comparison(old, new, cli_args)
 
-    # ── Summary ─────────────────────────────────────────────
-    if not quiet:
-        print()
-        print(_sep())
-        print(color("  ┌─ SUMMARY", C.YELLOW + C.BOLD))
-        _hit("Username",       color(username, C.YELLOW), "")
-        _hit("Sites checked",  total)
-        _hit("Profiles found", len(results),
-              C.GREEN if results else C.DIM)
-        _hit("Elapsed",        f"{elapsed:.2f}s")
-        if results:
-            avg = sum(r.response_ms for r in results) // len(results)
-            _hit("Avg response",  f"{avg}ms", C.DIM)
-            high   = sum(1 for r in results if r.confidence == "HIGH")
-            medium = sum(1 for r in results if r.confidence == "MEDIUM")
-            _hit("Confidence",
-                  f"HIGH={high}  MEDIUM={medium}",
-                  C.DIM)
-        print(_sep())
-
-    if not results:
-        if not quiet:
-            print()
-            _info("No profiles found for this username.")
-            pause()
+    # ── Quiet/CLI JSON output ────────────────────────────────
+    if quiet:
+        print(json.dumps({
+            "username":    username,
+            "found":       len(results),
+            "elapsed":     round(elapsed, 3),
+            "simulated":   offline_mode(),
+            "profiles":    [r.to_dict() for r in results],
+            "not_checked": [{"site": r.site, "status": r.status} for r in unchecked],
+        }, indent=2))
+        if fmt and not export_results(username, results, elapsed, ts, fmt, report_dir,
+                                      quiet=True, unchecked=unchecked):
+            sys.exit(1)
         return
 
+    # ── Summary ─────────────────────────────────────────────
+    print()
+    print(_sep())
+    print(color("  ┌─ SUMMARY", C.YELLOW + C.BOLD))
+    _hit("Username",       color(username, C.YELLOW), "")
+    _hit("Sites checked",  f"{total - len(unchecked)} of {total}")
+    _hit("Profiles found", len(results),
+          C.GREEN if results else C.DIM)
+    _hit("Elapsed",        f"{elapsed:.2f}s")
+    if results:
+        avg = sum(r.response_ms for r in results) // len(results)
+        _hit("Avg response",  f"{avg}ms", C.DIM)
+        high   = sum(1 for r in results if r.confidence == "HIGH")
+        medium = sum(1 for r in results if r.confidence == "MEDIUM")
+        _hit("Confidence",
+              f"HIGH={high}  MEDIUM={medium}",
+              C.DIM)
+    print(_sep())
+    _show_unchecked(unchecked)
+
     # ── Found profiles by category ───────────────────────────
-    if not quiet:
+    if results:
         print()
         print(color("  ┌─ FOUND PROFILES", C.YELLOW + C.BOLD))
         by_cat: Dict[str, List[Result]] = {}
@@ -163,44 +188,31 @@ def action_hunt(cli_args: Optional[argparse.Namespace] = None) -> None:
                 col = {"HIGH": C.GREEN, "MEDIUM": C.YELLOW, "LOW": C.DIM}.get(r.confidence, C.WHITE)
                 print(
                     f"  {color(sym, col)}"
-                    f"  {color(r.site, C.WHITE):<22}"
+                    f"  {_pad(r.site, 16, C.WHITE)}"
                     f"  {color(r.url, C.CYAN)}"
                 )
+    else:
+        print()
+        _info("No profiles found on the platforms that could be checked.")
 
-    # ── Quiet/CLI JSON output ────────────────────────────────
-    if quiet:
-        data = {
-            "username": username,
-            "found":    len(results),
-            "elapsed":  round(elapsed, 3),
-            "profiles": [r.to_dict() for r in results],
-        }
-        print(json.dumps(data, indent=2))
-        # Auto-export if requested
-        if cli_args and getattr(cli_args, "export", None):
-            export_results(
-                username, results, elapsed, ts,
-                cli_args.export,
-                Path(Config.get("report_dir")),
-                quiet=True,
-            )
-        return
-
-    # ── Interactive export ───────────────────────────────────
-    print()
-    print(
-        f"  {color('[1]', C.GREEN)} TXT"
-        f"  {color('[2]', C.GREEN)} JSON"
-        f"  {color('[3]', C.GREEN)} CSV"
-        f"  {color('[5]', C.GREEN)} HTML"
-        f"  {color('[4]', C.GREEN)} All"
-        f"  {color('[Enter]', C.DIM)} Skip"
-    )
-    fmt = input(color("  [»] Export format: ", C.CYAN)).strip()
-    if fmt:
-        export_results(
-            username, results, elapsed, ts, fmt,
-            Path(Config.get("report_dir")),
+    # ── Export ───────────────────────────────────────────────
+    if not fmt and results and not cli_args:
+        print()
+        print(
+            f"  {color('[1]', C.GREEN)} TXT"
+            f"  {color('[2]', C.GREEN)} JSON"
+            f"  {color('[3]', C.GREEN)} CSV"
+            f"  {color('[4]', C.GREEN)} All"
+            f"  {color('[5]', C.GREEN)} HTML"
+            f"  {color('[Enter]', C.DIM)} Skip"
         )
+        fmt = _ask("Export format", "")
+    if fmt:
+        print()
+        saved = export_results(username, results, elapsed, ts, fmt, report_dir,
+                               unchecked=unchecked)
+        if cli_args and not saved:
+            sys.exit(1)
 
-    pause()
+    if not cli_args:
+        pause()

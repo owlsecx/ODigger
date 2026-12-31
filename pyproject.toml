@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "odigger"
-version = "1.0"
-description = "Username OSINT hunter — reconnaissance across 100+ platforms with confidence scoring, batch/variation scans and HTML reports"
+version = "2.0.0"
+description = "Username OSINT hunter — reconnaissance across 99 platforms with confidence scoring, batch/variation scans and HTML reports"
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "GPL-3.0-only" }

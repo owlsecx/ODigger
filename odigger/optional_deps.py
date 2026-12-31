@@ -6,7 +6,7 @@ from __future__ import annotations
 # optional and guarded.
 
 try:
-    import requests  # noqa: F401
+    import requests
     import urllib3
     urllib3.disable_warnings(
         urllib3.exceptions.InsecureRequestWarning)

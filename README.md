@@ -1,20 +1,20 @@
 <h1 align="center">🦉 ODigger</h1>
 
 <p align="center"><b>Username OSINT Hunter</b><br/>
-100+ platforms · confidence scoring · batch & variations · email → usernames · proxy / Tor · reports</p>
+99 platforms · confidence scoring · batch & variations · email → usernames · proxy / Tor · reports</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-OReconnaissance-0a0a0a?style=flat-square&labelColor=b30000" alt="Category OReconnaissance"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000" alt="Python 3.8+"/>
-  <img src="https://img.shields.io/badge/Deps-requests-0a0a0a?style=flat-square&labelColor=b30000" alt="Deps requests"/>
-  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-ORecon-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Deps-requests-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/owlsecx/ODigger/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://github.com/owlsecx/ODigger/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
   <a href="https://owlsec.org"><b>owlsec.org</b></a>
 </p>
 
@@ -29,12 +29,14 @@
 > 🔓 **ODigger is fully open source.** The complete source code is published in this
 > repository under the GNU GPL-3.0. Nothing is hidden: read it, build it, audit it.
 
-ODigger maps a digital identity across **100+ platforms** — social, developer,
+ODigger maps a digital identity across **99 platforms** — social, developer,
 gaming, forum, creative and productivity — with concurrent HTTP scanning and
-confidence scoring. It checks status codes and response-body keywords, scores
-each hit HIGH / MEDIUM / LOW, rotates user agents, honours proxies (including
+confidence scoring. Every hit is compared with the answer the same site gives for
+a random name nobody has, so sites that answer "200" to everything are listed as
+not checked instead of found, and a hit has to be the same twice. It rotates user agents, honours proxies (including
 SOCKS5 / Tor) and exports clean TXT / JSON / CSV / HTML reports. An offline
-sandbox gives deterministic mock results for testing without touching the network.
+sandbox gives simulated results, marked as such, for testing without touching the
+network.
 
 ---
 
@@ -50,14 +52,19 @@ aliases, an email→username deriver, and reports I could hand over. That's ODig
 
 ## ✨ Features
 
-- **Username hunt** across 100+ platforms with a live progress bar and found-feed
-- **Confidence scoring** — status-code + body-keyword analysis, HIGH / MEDIUM / LOW
-- **Batch scan** of a username list, and a **variation generator** (suffixes, prefixes, leet, separators)
+- **Username hunt** across 99 platforms with a live progress bar and found-feed
+- **Confidence scoring** — status code, page title and a control request, HIGH / MEDIUM
+- **Honest gaps** — platforms that block the request or answer the same for every name are listed
+- **Batch scan** of a username list that can be **resumed** after an interruption, and a
+  **variation generator** (suffixes, prefixes, leet, separators)
+- **Your own sites** from a JSON file, next to or instead of the built-in ones
+- **Site check** — which platforms work, block the request or are down right now
+- **Comparison** with an earlier report — new profiles, and those that are gone
 - **Email → usernames** candidate derivation + per-category coverage matrix
 - **Site browser** — search and browse the whole platform database by name / category
 - **Proxy support** (http / https / socks4 / socks5), UA rotation, retries with back-off
 - **SSRF-safe** username and proxy validation; **offline sandbox** for deterministic testing
-- **Exports** — TXT / JSON / CSV / styled HTML
+- **Exports** — TXT / JSON / CSV / HTML (one self-contained page), also combined for a batch
 - Interactive menu **+** non-interactive CLI (pipe-friendly `--quiet` JSON)
 
 ---
@@ -74,7 +81,7 @@ aliases, an email→username deriver, and reports I could hand over. That's ODig
 ## 📥 Install / Download
 
 **Prebuilt Linux x86-64 binary** — download `ODigger` from the
-[v1.0 release](https://github.com/owlsecx/ODigger/releases/tag/v1.0):
+[v2.0.0 release](https://github.com/owlsecx/ODigger/releases/tag/v2.0.0):
 
 ```bash
 chmod +x ODigger
@@ -101,6 +108,12 @@ ODigger -u johndoe -c gaming -t 50             # one category, 50 threads
 ODigger -u johndoe --export html -o ./reports  # hunt + auto-export HTML
 ODigger -b users.txt --proxy socks5://127.0.0.1:9050
 ODigger -u johndoe -q | jq .profiles           # quiet JSON to stdout
+ODigger -u johndoe -o johndoe.html             # one file, format from its name
+ODigger -u johndoe --baseline last-month.json  # what is new (exit code 3)
+ODigger --compare old.json new.json -o diff.html
+ODigger -b users.txt --resume                  # continue an interrupted scan
+ODigger --sites my-sites.json -u johndoe       # with your own sites
+ODigger --check-sites                          # which platforms work (exit code 1 if one is down)
 ODigger --variations johndoe                   # scan common variants (asks before scanning)
 ODigger --email jane.doe@example.com           # derive candidate usernames
 ODigger -u johndoe --offline                   # sandbox (no live HTTP)
@@ -108,6 +121,14 @@ ODigger --version
 ```
 
 `--help` lists every option.
+
+Your own sites go into `~/.config/odigger/sites.json` or a file given with `--sites`. `name`,
+`category` and `url` are required, `{}` stands for the username:
+
+```json
+[{"name": "My Forum", "category": "forum", "url": "https://forum.example.org/u/{}",
+  "not_found_codes": [404], "not_found_text": ["no such member"]}]
+```
 
 ---
 
@@ -125,6 +146,7 @@ odigger/
 odigger/__init__.py
 odigger/__main__.py
 odigger/action_batch.py
+odigger/action_check_sites.py
 odigger/action_config.py
 odigger/action_email.py
 odigger/action_hunt.py
@@ -134,10 +156,13 @@ odigger/action_variations.py
 odigger/banner.py
 odigger/cli_parser.py
 odigger/colour_design_system.py
+odigger/compare.py
 odigger/config.py
+odigger/custom_sites.py
 odigger/email_candidates.py
 odigger/entry_point.py
 odigger/help_text.py
+odigger/htmlkit.py
 odigger/http_check_engine.py
 odigger/identity_constants.py
 odigger/main_menu.py

@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import List, Tuple
 
 # ══════════════════════════════════════════════════════════════
-#  SITE DATABASE  (100+ platforms)
+#  SITE DATABASE
 #  Tuple: (site_name, category, url_template,
 #          not_found_codes, not_found_text, notes)
 # ══════════════════════════════════════════════════════════════
@@ -22,7 +22,7 @@ SITES: List[Tuple] = [
     ("Pinterest",     "social", "https://www.pinterest.com/{}/",
      [404], ["page not found", "Hmm, we couldn't find"], ""),
     ("LinkedIn",      "social", "https://www.linkedin.com/in/{}",
-     [404, 999], ["profile not found", "Page not found"], ""),
+     [404], ["profile not found", "Page not found"], ""),
     ("Snapchat",      "social", "https://www.snapchat.com/add/{}",
      [404], ["page not found"], ""),
     ("VK",            "social", "https://vk.com/{}",
@@ -36,7 +36,7 @@ SITES: List[Tuple] = [
     ("BeReal",        "social", "https://bere.al/{}",
      [404], ["not found", "page not found"], ""),
     ("Telegram",      "social", "https://t.me/{}",
-     [404], ["If you have Telegram", "tgWebAppData"], ""),
+     [404], [], ""),
     ("Clubhouse",     "social", "https://www.clubhouse.com/@{}",
      [404], ["404", "not found"], ""),
     ("Plurk",         "social", "https://www.plurk.com/{}",

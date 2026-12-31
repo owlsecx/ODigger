@@ -13,6 +13,11 @@ def _hit(label: str, value, col: str = C.WHITE) -> None:
     print(color(f"  {label:<26}", C.DIM) + color(str(value), col))
 
 
+def _pad(text, width: int, clr: str) -> str:
+    """Colour a table cell after padding it, so columns stay aligned."""
+    return color(f"{str(text):<{width}}", clr)
+
+
 def _ask(prompt: str, default: str = "") -> str:
     suffix = (color(f" [{default}]", C.DIM) if default else "")
     try:

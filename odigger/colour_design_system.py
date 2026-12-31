@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 
 # ══════════════════════════════════════════════════════════════
 #  COLOUR / TERMINAL
@@ -47,7 +48,8 @@ def _sep(char: str = "─", col: str = C.CYAN) -> str:
 
 
 def clear_screen() -> None:
-    os.system("cls" if os.name == "nt" else "clear")
+    if sys.stdout.isatty():
+        os.system("cls" if os.name == "nt" else "clear")
 
 
 def pause() -> None:

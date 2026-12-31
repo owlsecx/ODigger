@@ -13,7 +13,7 @@ from .site_database import SITES
 _HELP_TEXT = """\
 
   PURPOSE
-  │  ODigger maps a digital identity across {n_sites}+ platforms
+  │  ODigger maps a digital identity across {n_sites} platforms
   │  using concurrent HTTP scanning with confidence scoring.
   │
   MODULES
@@ -23,11 +23,14 @@ _HELP_TEXT = """\
   │  4  Username Variations — scan common name variants
   │  5  Statistics         — platform db & report summary
   │  6  Configuration      — proxy, threads, timeout…
+  │  7  Email → Usernames  — candidates from an address
+  │  8  Check Sites        — which platforms work right now
   │
   DETECTION ENGINE
   │  · HTTP status code check (404 / custom codes)
-  │  · Response body keyword matching
-  │  · Page-length confidence scoring (HIGH / MEDIUM / LOW)
+  │  · Page title and visible text matching
+  │  · Control request with a random name: a site that answers the same for everybody is reported as not checked
+  │  · Confidence HIGH (site tells names apart) / MEDIUM (pages differ)
   │  · Retry with exponential back-off on connection errors
   │  · Optional UA rotation across 5 browser profiles
   │
@@ -35,16 +38,23 @@ _HELP_TEXT = """\
   │  [1] TXT  — plain text report
   │  [2] JSON — machine-readable full output
   │  [3] CSV  — spreadsheet import
-  │  [5] HTML — styled interactive report
   │  [4] All  — exports all four formats
+  │  [5] HTML — styled report
   │
   CLI USAGE
-  │  odigger.py -u <user>
-  │  odigger.py -u <user> -c gaming --threads 50
-  │  odigger.py -u <user> --export html -o ./reports
-  │  odigger.py -b users.txt --proxy socks5://127.0.0.1:9050
-  │  odigger.py -u <user> -q | jq .profiles
-  │  odigger.py --variations <user>
+  │  ODigger -u <user>
+  │  ODigger -u <user> -c gaming --threads 50
+  │  ODigger -u <user> --export html -o ./reports
+  │  ODigger -b users.txt --proxy socks5://127.0.0.1:9050
+  │  ODigger -u <user> -q | jq .profiles
+  │  ODigger --variations <user>
+  │  ODigger -u <user> -o report.html
+  │  ODigger -u <user> --baseline old.json   (what is new)
+  │  ODigger -b users.txt --resume   (after an interruption)
+  │  ODigger --check-sites
+  │
+  OWN SITES
+  │  Put them in ~/.config/odigger/sites.json or use --sites FILE. The format is shown by ODigger --help.
   │
   REQUIREMENTS
   │  pip install requests
@@ -58,30 +68,20 @@ _HELP_TEXT = """\
 
 def show_help() -> None:
     show_banner()
-    w   = min(_tw() - 6, 64)
-    bdr = color("═" * w, C.CYAN)
-    txt = _HELP_TEXT.format(n_sites=len(SITES))
+    w = 66
 
-    print(color(f"  ╔{bdr}╗", C.CYAN))
-    for raw_line in txt.splitlines():
-        # Wrap long lines
-        display = raw_line.rstrip()
-        if display.startswith("  │"):
-            prefix  = "  ║  │  "
-            content = display[5:]
-            for wl in (textwrap.wrap(content, w - 10) or [""]):
-                padded = f"{wl:<{w - 8}}"
-                print(color("  ║  │  ", C.CYAN) +
-                      color(padded, C.WHITE) +
-                      color("║", C.CYAN))
-        elif display.strip() and not display.startswith("  │"):
-            label   = display.strip()
-            padded  = f"  ┌─ {label:<{w - 6}}"
-            print(color("  ║", C.CYAN) +
-                  color(padded, C.YELLOW + C.BOLD) +
-                  color("║", C.CYAN))
+    def box(text: str, clr: str) -> None:
+        print(color("  ║", C.CYAN) + color(f"{text:<{w}}", clr) + color("║", C.CYAN))
+
+    print(color(f"  ╔{'═' * w}╗", C.CYAN))
+    for raw_line in _HELP_TEXT.format(n_sites=len(SITES)).splitlines():
+        line = raw_line.strip()
+        if line.startswith("│"):
+            for part in textwrap.wrap(line[1:].strip(), w - 6) or [""]:
+                box(f"  │  {part}", C.WHITE)
+        elif line:
+            box(f"  ┌─ {line}", C.YELLOW + C.BOLD)
         else:
-            print(color(f"  ║{' ':^{w + 1}}║", C.CYAN))
-
-    print(color(f"  ╚{bdr}╝\n", C.CYAN))
+            box("", C.WHITE)
+    print(color(f"  ╚{'═' * w}╝\n", C.CYAN))
     pause()

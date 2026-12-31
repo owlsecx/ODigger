@@ -5,7 +5,7 @@ import time
 from .banner import show_banner
 from .colour_design_system import C, color
 from .site_database import CATEGORIES, SITES
-from .ui_helpers import _ask, _warn
+from .ui_helpers import _ask, _pad, _warn
 
 # ══════════════════════════════════════════════════════════════
 #  ACTION 3 — SITE BROWSER
@@ -45,8 +45,8 @@ def action_sites() -> None:
                 base = url_tpl.split("/")[2] if "//" in url_tpl else url_tpl
                 note = color(f"  ← {notes}", C.DIM) if notes else ""
                 print(
-                    f"    {color(name, C.WHITE):<24}"
-                    f"  {color(cat, C.CYAN):<12}"
+                    f"    {_pad(name, 16, C.WHITE)}"
+                    f"  {_pad(cat, 9, C.CYAN)}"
                     f"  {color(base, C.DIM)}"
                     f"{note}"
                 )
@@ -61,7 +61,7 @@ def action_sites() -> None:
                     base = url_tpl.split("/")[2] if "//" in url_tpl else url_tpl
                     note = color(f"  ← {notes}", C.DIM) if notes else ""
                     print(
-                        f"    {color(name, C.WHITE):<24}"
+                        f"    {_pad(name, 16, C.WHITE)}"
                         f"  {color(base, C.DIM)}"
                         f"{note}"
                     )
@@ -72,6 +72,6 @@ def action_sites() -> None:
             f"  {color('[S]', C.CYAN)} New search"
             f"   {color('[↩]', C.DIM)} Back to menu"
         )
-        ch = input(color("  [»] : ", C.CYAN)).strip().upper()
+        ch = _ask("Choice", "").upper()
         if ch != "S":
             break

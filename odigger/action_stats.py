@@ -7,7 +7,7 @@ from .banner import show_banner
 from .colour_design_system import C, color, pause
 from .config import Config
 from .site_database import CATEGORIES, SITES
-from .ui_helpers import _hit, _info
+from .ui_helpers import _hit, _info, _pad
 
 # ══════════════════════════════════════════════════════════════
 #  ACTION 5 — STATISTICS
@@ -33,9 +33,9 @@ def action_stats() -> None:
         bar_n = int(pct / 100 * bar_w)
         bar   = color("█" * bar_n, C.CYAN) + color("░" * (bar_w - bar_n), C.DIM)
         print(
-            f"  {color(cat, C.WHITE):<14}"
+            f"  {_pad(cat, 9, C.WHITE)}"
             f"  [{bar}]"
-            f"  {color(str(n), C.YELLOW):>4}"
+            f"  {color(f'{n:>3}', C.YELLOW)}"
             f"  {color(f'{pct:.0f}%', C.DIM)}"
         )
 

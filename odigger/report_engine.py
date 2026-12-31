@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import csv
+import html
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
+from .config import Config
+from .htmlkit import html_bars, html_chip, html_page, html_search, html_table, html_tiles
 from .identity_constants import DEV, SITE, TOOL, VERSION
 from .result_model import Result
-from .ui_helpers import _ok
+from .ui_helpers import _err, _ok
+from .username_safety import offline_mode
 
 # ══════════════════════════════════════════════════════════════
 #  REPORT ENGINE
@@ -16,7 +21,8 @@ from .ui_helpers import _ok
 
 
 def _export_txt(username: str, results: List[Result],
-                elapsed: float, ts: str, out: Path) -> None:
+                elapsed: float, ts: str, out: Path,
+                unchecked: List[Result]) -> None:
     by_cat: Dict[str, List[Result]] = {}
     for r in results:
         by_cat.setdefault(r.category, []).append(r)
@@ -28,6 +34,8 @@ def _export_txt(username: str, results: List[Result],
         f"Started   : {ts}",
         f"Profiles  : {len(results)}",
         f"Elapsed   : {elapsed:.2f}s",
+        f"Unchecked : {len(unchecked)} platform(s) gave no usable answer",
+        *(["SIMULATED : sandbox data, no site was contacted"] if offline_mode() else []),
         "=" * 70, "",
     ]
     for cat in sorted(by_cat.keys()):
@@ -37,26 +45,33 @@ def _export_txt(username: str, results: List[Result],
                 f"  [{r.ts}]  [{r.confidence:<6}]  "
                 f"{r.site:<22}  {r.url}"
             )
+    if unchecked:
+        lines += ["", "── NOT CHECKED ──"]
+        lines += [f"  {r.site:<22}  {r.status}" for r in unchecked]
     lines += ["", "─" * 70, f"{TOOL}  ·  {DEV}  ·  {SITE}"]
     out.write_text("\n".join(lines), encoding="utf-8")
 
 
 def _export_json(username: str, results: List[Result],
-                 elapsed: float, ts: str, out: Path) -> None:
+                 elapsed: float, ts: str, out: Path,
+                unchecked: List[Result]) -> None:
     data = {
         "tool":      TOOL,
         "version":   VERSION,
         "username":  username,
         "started":   ts,
         "elapsed_s": round(elapsed, 3),
+        "simulated": offline_mode(),
         "found":     len(results),
         "profiles":  [r.to_dict() for r in results],
+        "not_checked": [{"site": r.site, "status": r.status} for r in unchecked],
     }
     out.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def _export_csv(username: str, results: List[Result],
-                elapsed: float, ts: str, out: Path) -> None:
+                elapsed: float, ts: str, out: Path,
+                unchecked: List[Result]) -> None:
     with open(out, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=[
             "site", "category", "url", "status",
@@ -66,130 +81,72 @@ def _export_csv(username: str, results: List[Result],
         writer.writerows(r.to_dict() for r in results)
 
 
+CONFIDENCE_SEVERITY = {"HIGH": "good", "MEDIUM": "low", "LOW": "info"}
+
+
+def _profile_rows(profiles: List[Dict]) -> List[List]:
+    """Table rows with a link that only ever opens a web address."""
+    rows = []
+    for p in profiles:
+        url = html.escape(str(p["url"]))
+        link = f'<a href="{url}" target="_blank" rel="noopener noreferrer">{url}</a>' \
+            if str(p["url"]).startswith(("http://", "https://")) else url
+        rows.append([p["site"], p["category"], (link, "b"),
+                     (html_chip(p["confidence"].lower(), CONFIDENCE_SEVERITY.get(p["confidence"], "info")), "n"),
+                     (f"{p['response_ms']} ms", "n"), (html.escape(str(p["ts"])), "n")])
+    return rows
+
+
+PROFILE_HEADERS = ["Platform", "Category", "Address", "Confidence", "Answer", "Time"]
+SIMULATED_NOTE  = '<div class="card"><b>Simulated:</b> sandbox data, no site was contacted</div>\n'
+
+
 def _export_html(username: str, results: List[Result],
-                 elapsed: float, ts: str, out: Path) -> None:
-    by_cat: Dict[str, List[Result]] = {}
+                 elapsed: float, ts: str, out: Path,
+                 unchecked: List[Result]) -> None:
+    by_cat: Dict[str, int] = {}
     for r in results:
-        by_cat.setdefault(r.category, []).append(r)
+        by_cat[r.category] = by_cat.get(r.category, 0) + 1
+    body = SIMULATED_NOTE if offline_mode() else ""
+    body += html_tiles([
+        ("Profiles found", len(results), f"in {len(by_cat)} categories"),
+        ("High confidence", sum(r.confidence == "HIGH" for r in results), "the site tells names apart"),
+        ("Not checked", len(unchecked), "platforms gave no usable answer"),
+        ("Elapsed", f"{elapsed:.1f}s", "whole scan")])
+    if by_cat:
+        body += html_bars("Profiles by category", sorted(by_cat.items(), key=lambda x: (-x[1], x[0])))
+    body += "<h2>Profiles</h2>" + html_search("Filter by platform, category, address…")
+    body += html_table(PROFILE_HEADERS, _profile_rows([r.to_dict() for r in results]), find=True)
+    if unchecked:
+        body += "<h2>Not checked</h2>" + html_table(["Platform", "Reason"], [[r.site, r.status] for r in unchecked])
+    out.write_text(html_page(
+        TOOL, VERSION, f"{DEV} · {SITE}", f"profiles of {username}",
+        [("Username", username), ("Started", ts)], body,
+        "a profile with this name does not prove who owns it"), encoding="utf-8")
 
-    rows = ""
-    for r in results:
-        conf_cls = {
-            "HIGH":   "conf-high",
-            "MEDIUM": "conf-med",
-            "LOW":    "conf-low",
-        }.get(r.confidence, "conf-high")
-        rows += (
-            f"<tr>"
-            f"<td>{r.site}</td>"
-            f"<td><span class='cat-badge'>{r.category}</span></td>"
-            f"<td><a href='{r.url}' target='_blank'>{r.url}</a></td>"
-            f"<td><span class='conf-badge {conf_cls}'>{r.confidence}</span></td>"
-            f"<td>{r.response_ms}ms</td>"
-            f"<td>{r.ts}</td>"
-            f"</tr>\n"
-        )
 
-    cat_cards = ""
-    for cat in sorted(by_cat.keys()):
-        items = "".join(
-            f"<li><a href='{r.url}' target='_blank'>{r.site}</a></li>"
-            for r in by_cat[cat]
-        )
-        cat_cards += (
-            f"<div class='cat-card'>"
-            f"<h3>{cat.upper()}</h3>"
-            f"<p class='cat-count'>{len(by_cat[cat])}</p>"
-            f"<ul>{items}</ul>"
-            f"</div>"
-        )
-
-    html = (
-        "<!DOCTYPE html>\n"
-        "<html lang='en'>\n"
-        "<head>\n"
-        "<meta charset='UTF-8'>\n"
-        "<meta name='viewport' content='width=device-width, initial-scale=1.0'>\n"
-        f"<title>ODigger Report — {username}</title>\n"
-        "<style>\n"
-        "  :root {--bg:#0d1117;--surface:#161b22;--border:#30363d;"
-        "--text:#e6edf3;--muted:#8b949e;--accent:#f0a500;"
-        "--green:#3fb950;--blue:#58a6ff;--red:#f85149;"
-        "--orange:#db6d28;--font:'JetBrains Mono','Fira Code','Consolas',monospace;}\n"
-        "  *{box-sizing:border-box;margin:0;padding:0;}\n"
-        "  body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;}\n"
-        "  a{color:var(--blue);text-decoration:none;} a:hover{text-decoration:underline;}\n"
-        "  header{background:var(--surface);border-bottom:1px solid var(--border);padding:24px 40px;}\n"
-        "  header h1{color:var(--accent);font-size:1.8rem;letter-spacing:3px;}\n"
-        "  header p{color:var(--muted);font-size:.85rem;margin-top:6px;}\n"
-        "  .meta{display:flex;gap:32px;padding:16px 40px;"
-        "background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap;}\n"
-        "  .meta-item{display:flex;flex-direction:column;}\n"
-        "  .meta-label{font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;}\n"
-        "  .meta-value{font-size:1rem;font-weight:bold;}\n"
-        "  .accent{color:var(--accent);} .green{color:var(--green);}\n"
-        "  main{padding:32px 40px;}\n"
-        "  h2{color:var(--accent);margin-bottom:16px;font-size:.85rem;text-transform:uppercase;"
-        "letter-spacing:2px;border-bottom:1px solid var(--border);padding-bottom:8px;}\n"
-        "  .cat-grid{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:40px;}\n"
-        "  .cat-card{background:var(--surface);border:1px solid var(--border);"
-        "border-radius:8px;padding:16px;min-width:170px;}\n"
-        "  .cat-card h3{color:var(--orange);font-size:.75rem;text-transform:uppercase;"
-        "letter-spacing:1px;margin-bottom:6px;}\n"
-        "  .cat-count{color:var(--green);font-size:1.4rem;font-weight:bold;margin-bottom:8px;}\n"
-        "  .cat-card ul{list-style:none;}\n"
-        "  .cat-card ul li{font-size:.78rem;color:var(--muted);padding:2px 0;}\n"
-        "  table{width:100%;border-collapse:collapse;font-size:.85rem;}\n"
-        "  th{background:var(--surface);color:var(--muted);text-align:left;"
-        "padding:10px 14px;border-bottom:2px solid var(--border);"
-        "text-transform:uppercase;font-size:.72rem;letter-spacing:1px;}\n"
-        "  td{padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:middle;}\n"
-        "  tr:hover td{background:rgba(255,255,255,.025);}\n"
-        "  td a{word-break:break-all;}\n"
-        "  .cat-badge{background:rgba(240,165,0,.12);color:var(--accent);"
-        "border-radius:4px;padding:2px 8px;font-size:.72rem;}\n"
-        "  .conf-badge{border-radius:4px;padding:2px 8px;font-size:.72rem;font-weight:bold;}\n"
-        "  .conf-high{background:rgba(63,185,80,.12);color:var(--green);}\n"
-        "  .conf-med{background:rgba(88,166,255,.12);color:var(--blue);}\n"
-        "  .conf-low{background:rgba(248,81,73,.12);color:var(--red);}\n"
-        "  footer{padding:20px 40px;text-align:center;color:var(--muted);"
-        "font-size:.78rem;border-top:1px solid var(--border);}\n"
-        "</style>\n"
-        "</head>\n"
-        "<body>\n"
-        "<header>\n"
-        "  <h1>⬡ ODIGGER</h1>\n"
-        f"  <p>Username OSINT Hunter &nbsp;·&nbsp; {TOOL} {VERSION} "
-        f"&nbsp;·&nbsp; {DEV} &nbsp;·&nbsp; {SITE}</p>\n"
-        "</header>\n"
-        "<div class='meta'>\n"
-        f"  <div class='meta-item'><span class='meta-label'>Target</span>"
-        f"<span class='meta-value accent'>{username}</span></div>\n"
-        f"  <div class='meta-item'><span class='meta-label'>Profiles Found</span>"
-        f"<span class='meta-value green'>{len(results)}</span></div>\n"
-        f"  <div class='meta-item'><span class='meta-label'>Elapsed</span>"
-        f"<span class='meta-value'>{elapsed:.2f}s</span></div>\n"
-        f"  <div class='meta-item'><span class='meta-label'>Scanned</span>"
-        f"<span class='meta-value'>{ts}</span></div>\n"
-        "</div>\n"
-        "<main>\n"
-        "  <h2>Results by Category</h2>\n"
-        f"  <div class='cat-grid'>{cat_cards}</div>\n"
-        "  <h2>All Found Profiles</h2>\n"
-        "  <table>\n"
-        "    <thead><tr>"
-        "<th>Platform</th><th>Category</th><th>URL</th>"
-        "<th>Confidence</th><th>Response</th><th>Time</th>"
-        "</tr></thead>\n"
-        f"    <tbody>{rows}</tbody>\n"
-        "  </table>\n"
-        "</main>\n"
-        f"<footer><p>Generated by {TOOL} {VERSION} &nbsp;·&nbsp; "
-        f"{DEV} &nbsp;·&nbsp; {SITE} &nbsp;·&nbsp; {ts}</p></footer>\n"
-        "</body>\n"
-        "</html>"
-    )
-    out.write_text(html, encoding="utf-8")
+def combined_html(data: Dict) -> str:
+    """One page for a batch or variations scan."""
+    summary = data["summary"]
+    body = SIMULATED_NOTE if data["simulated"] else ""
+    body += html_tiles([("Usernames", summary["usernames"], "scanned"),
+                        ("With profiles", summary["with_hits"], "usernames"),
+                        ("Profiles", summary["total_profiles"], "in total")])
+    hits = {u: ps for u, ps in data["results"].items() if ps}
+    if hits:
+        body += html_bars("Profiles per username", sorted(
+            ((u, len(ps)) for u, ps in hits.items()), key=lambda x: (-x[1], x[0]))[:30])
+        body += "<h2>Profiles</h2>" + html_search("Filter by username, platform, address…")
+    for user, profiles in hits.items():
+        body += (f'<details class="find" open><summary>{html.escape(user)} ({len(profiles)})</summary>'
+                 + html_table(PROFILE_HEADERS, _profile_rows(profiles)) + "</details>\n")
+    nothing = [u for u in data["results"] if u not in hits]
+    if nothing:
+        body += f'<h2>Nothing found</h2><div class="card">{html.escape(", ".join(nothing))}</div>'
+    if data.get("unfinished"):
+        body += f'<h2>Not scanned yet</h2><div class="card">{html.escape(", ".join(data["unfinished"]))}</div>'
+    return html_page(TOOL, VERSION, f"{DEV} · {SITE}", f"{data['kind']} scan", [("Started", data["ts"])], body,
+                     "a profile with this name does not prove who owns it")
 
 
 def export_results(
@@ -200,40 +157,73 @@ def export_results(
         fmt:        str,
         report_dir: Path,
         quiet:      bool = False,
+        unchecked:  Optional[List[Result]] = None,
 ) -> List[Path]:
     """Export to one or more formats. Returns list of created paths."""
-    report_dir.mkdir(parents=True, exist_ok=True)
-    stamp   = datetime.now().strftime("%Y%m%d_%H%M%S")
-    base    = report_dir / f"odigger_{username}_{stamp}"
+    kinds = {
+        "1": "txt", "2": "json", "3": "csv", "5": "html",
+        "txt": "txt", "json": "json", "csv": "csv", "html": "html",
+    }
+    fmt = fmt.strip().lower()
+    if fmt in ("4", "all"):
+        wanted = ["txt", "json", "csv", "html"]
+    elif fmt in kinds:
+        wanted = [kinds[fmt]]
+    else:
+        _err(f"Unknown export format '{fmt}' — nothing was saved.")
+        return []
+
+    writers = {"txt": _export_txt, "json": _export_json,
+               "csv": _export_csv, "html": _export_html}
     produced: List[Path] = []
-
-    do_txt  = fmt in ("1", "txt",  "all", "4")
-    do_json = fmt in ("2", "json", "all", "4")
-    do_csv  = fmt in ("3", "csv",  "all", "4")
-    do_html = fmt in ("5", "html", "all", "4")
-
-    if do_txt:
-        p = Path(str(base) + ".txt")
-        _export_txt(username, results, elapsed, ts, p)
-        if not quiet: _ok(f"TXT  → {p}")
-        produced.append(p)
-
-    if do_json:
-        p = Path(str(base) + ".json")
-        _export_json(username, results, elapsed, ts, p)
-        if not quiet: _ok(f"JSON → {p}")
-        produced.append(p)
-
-    if do_csv:
-        p = Path(str(base) + ".csv")
-        _export_csv(username, results, elapsed, ts, p)
-        if not quiet: _ok(f"CSV  → {p}")
-        produced.append(p)
-
-    if do_html:
-        p = Path(str(base) + ".html")
-        _export_html(username, results, elapsed, ts, p)
-        if not quiet: _ok(f"HTML → {p}")
-        produced.append(p)
-
+    try:
+        exact = _exact_file(report_dir)
+        if not exact:
+            base = _report_base(report_dir, f"odigger_{username}")
+        for kind in wanted:
+            p = exact or Path(f"{base}.{kind}")
+            writers[kind](username, results, elapsed, ts, p, unchecked or [])
+            if not quiet:
+                _ok(f"{kind.upper():<4} → {p}")
+            produced.append(p)
+    except OSError as exc:
+        print(f"  [✘]  Could not save the report: {exc}", file=sys.stderr)
+        return []
     return produced
+
+
+def _exact_file(report_dir: Path) -> Optional[Path]:
+    """--output names one report file (alice.html), not a folder."""
+    if report_dir.suffix.lower() not in (".txt", ".json", ".csv", ".html") or report_dir.is_dir():
+        return None
+    report_dir.parent.mkdir(parents=True, exist_ok=True)
+    return report_dir
+
+
+def _report_base(report_dir: Path, name: str) -> Path:
+    """Path without extension that no earlier report uses."""
+    report_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    base, n = report_dir / stem, 2
+    while list(report_dir.glob(base.name + ".*")):
+        base, n = report_dir / f"{stem}_{n}", n + 1
+    return base
+
+
+def save_combined_report(name: str, data: Dict, quiet: bool = False) -> bool:
+    """Write a combined report (batch / variations) as JSON and HTML."""
+    folder = Path(Config.get("report_dir"))
+    text = {".json": json.dumps(data, indent=2), ".html": combined_html(data)}
+    try:
+        exact = _exact_file(folder)
+        base  = None if exact else _report_base(folder, name)
+        files = {exact: text[exact.suffix.lower()]} if exact else {
+            Path(f"{base}{ext}"): content for ext, content in text.items()}
+        for out, content in files.items():
+            out.write_text(content, encoding="utf-8")
+            if not quiet:
+                _ok(f"Saved → {out}")
+    except OSError as exc:
+        print(f"  [✘]  Could not save the report: {exc}", file=sys.stderr)
+        return False
+    return True

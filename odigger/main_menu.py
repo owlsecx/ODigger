@@ -4,6 +4,7 @@ import sys
 import time
 
 from .action_batch import action_batch
+from .action_check_sites import action_check_sites
 from .action_config import action_config
 from .action_email import action_email_usernames
 from .action_hunt import action_hunt
@@ -17,7 +18,7 @@ from .help_text import show_help
 from .identity_constants import DEV, SITE, TOOL
 from .optional_deps import HAVE_REQ
 from .site_database import SITES
-from .ui_helpers import _warn
+from .ui_helpers import _pad, _warn
 
 # ══════════════════════════════════════════════════════════════
 #  MAIN MENU
@@ -49,16 +50,17 @@ def main_menu() -> None:
         menu_items = [
             ("1", "Username Hunt",        "search one username across all platforms"),
             ("2", "Batch Scan",           "scan multiple usernames from file"),
-            ("3", "Site Browser",         "search & browse 100+ platforms"),
+            ("3", "Site Browser",         f"search & browse {len(SITES)} platforms"),
             ("4", "Username Variations",  "check common name variants automatically"),
             ("5", "Statistics",           "platform database & report overview"),
             ("6", "Configuration",        "edit proxy, threads, timeouts & more"),
             ("7", "Email → Usernames",    "derive candidates from email + coverage matrix"),
+            ("8", "Check Sites",          "which platforms work from here right now"),
         ]
         for key, name, desc in menu_items:
             print(
                 f"  {color(f'[{key}]', C.YELLOW)}"
-                f"  {color(name, C.WHITE):<28}"
+                f"  {_pad(name, 20, C.WHITE)}"
                 f" {color(f'─ {desc}', C.DIM)}"
             )
 
@@ -83,6 +85,7 @@ def main_menu() -> None:
         elif choice == "5": action_stats()
         elif choice == "6": action_config()
         elif choice == "7": action_email_usernames()
+        elif choice == "8": action_check_sites()
         elif choice == "H": show_help()
         elif choice in ("X", "Q", "0"):
             clear_screen()
